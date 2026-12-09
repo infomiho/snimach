@@ -208,6 +208,77 @@ final class EditorToolbarTests: XCTestCase {
         }
     }
 
+    func testMoreButtonOpensOverflowShelfSelectsToolAndDismisses() throws {
+        let controller = makeEditor()
+        controller.panel.setContentSize(EditorLayout.minimumContentSize)
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(controller.toolShelf.isHidden)
+
+        controller.accessoryBar.moreButton.performClick(nil)
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertFalse(controller.toolShelf.isHidden)
+        XCTAssertEqual(controller.accessoryBar.moreButton.state, .on)
+        XCTAssertLessThanOrEqual(controller.toolShelf.frame.width, 360 - EditorStyle.inset * 2)
+
+        let visibleShelfButtons = controller.toolShelf.toolButtons.filter { !$0.isHidden }
+        XCTAssertEqual(visibleShelfButtons.count, ToolChoice.all.count - 1)
+        for (index, button) in visibleShelfButtons.enumerated() {
+            XCTAssertTrue(controller.toolShelf.bounds.contains(button.frame))
+            for other in visibleShelfButtons.dropFirst(index + 1) {
+                XCTAssertFalse(button.frame.intersects(other.frame))
+            }
+        }
+
+        let rectangleIndex = try XCTUnwrap(ToolChoice.all.firstIndex { $0.tool == .rectangle })
+        controller.toolShelf.toolButtons[rectangleIndex].performClick(nil)
+        XCTAssertEqual(controller.document.tool, .rectangle)
+        XCTAssertTrue(controller.toolShelf.isHidden)
+        XCTAssertEqual(controller.accessoryBar.moreButton.state, .off)
+    }
+
+    func testMoreToolsShelfDismissesOnEscapeClickAwayAndWiden() throws {
+        let controller = makeEditor()
+        controller.panel.setContentSize(EditorLayout.minimumContentSize)
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        var discarded = false
+        controller.onFinish = { if case .discard = $0 { discarded = true } }
+
+        controller.accessoryBar.moreButton.performClick(nil)
+        XCTAssertFalse(controller.toolShelf.isHidden)
+        try press(53, in: controller)
+        XCTAssertTrue(controller.toolShelf.isHidden)
+        XCTAssertEqual(controller.accessoryBar.moreButton.state, .off)
+        XCTAssertFalse(discarded)
+
+        controller.accessoryBar.moreButton.performClick(nil)
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        let clickOutside = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown,
+            location: CGPoint(x: 10, y: 260), modifierFlags: [], timestamp: 0,
+            windowNumber: controller.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        controller.panel.sendEvent(clickOutside)
+        XCTAssertTrue(controller.toolShelf.isHidden)
+        XCTAssertEqual(controller.accessoryBar.moreButton.state, .off)
+
+        controller.accessoryBar.moreButton.performClick(nil)
+        controller.panel.setContentSize(CGSize(width: 720, height: 420))
+        controller.panel.contentView?.layoutSubtreeIfNeeded()
+        XCTAssertTrue(controller.accessoryBar.moreButton.isHidden)
+        XCTAssertTrue(controller.toolShelf.isHidden)
+        XCTAssertEqual(controller.accessoryBar.moreButton.state, .off)
+    }
+
+    func testMomentaryButtonsDoNotStickInOnState() {
+        let controller = makeEditor()
+        controller.canvas.apply(.pointerDown(CGPoint(x: 1, y: 1)))
+        controller.canvas.apply(.pointerUp(CGPoint(x: 15, y: 12)))
+        controller.accessoryBar.undoButton.performClick(nil)
+        XCTAssertEqual(controller.accessoryBar.undoButton.state, .off)
+        controller.accessoryBar.redoButton.performClick(nil)
+        XCTAssertEqual(controller.accessoryBar.redoButton.state, .off)
+        controller.accessoryBar.backdropButton.performClick(nil)
+        XCTAssertEqual(controller.accessoryBar.backdropButton.state, .off)
+    }
+
     func testToolbarPaddingStaysBalancedAcrossResizeThresholds() {
         let controller = makeEditor()
         let bar = controller.accessoryBar

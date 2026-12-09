@@ -58,19 +58,23 @@ final class EditorStageView: NSView {
     let accessoryBar: EditorAccessoryBar
     let readout: ColorReadoutView
     let styleShelf: AnnotationStyleShelf
+    let toolShelf: ToolOverflowShelf
     private var transitionImage: NSImageView?
     private var readoutAtTop = true
 
-    init(canvas: CanvasView, accessoryBar: EditorAccessoryBar, readout: ColorReadoutView, styleShelf: AnnotationStyleShelf) {
+    init(canvas: CanvasView, accessoryBar: EditorAccessoryBar, readout: ColorReadoutView,
+         styleShelf: AnnotationStyleShelf, toolShelf: ToolOverflowShelf) {
         self.canvas = canvas
         self.accessoryBar = accessoryBar
         self.readout = readout
         self.styleShelf = styleShelf
+        self.toolShelf = toolShelf
         super.init(frame: .zero)
         wantsLayer = true
         addSubview(canvas)
         addSubview(accessoryBar)
         addSubview(styleShelf)
+        addSubview(toolShelf)
         addSubview(readout)
     }
 
@@ -93,6 +97,13 @@ final class EditorStageView: NSView {
         accessoryBar.frame.origin = CGPoint(x: ((bounds.width - barSize.width) / 2).rounded(), y: EditorStyle.toolbarBottomInset)
         let shelfSize = styleShelf.arrange(in: bounds.width)
         styleShelf.frame.origin = CGPoint(x: ((bounds.width - shelfSize.width) / 2).rounded(), y: accessoryBar.frame.maxY + 8)
+        toolShelf.update(visibleTools: accessoryBar.visibleTools)
+        let toolShelfSize = toolShelf.arrange()
+        toolShelf.frame.origin = CGPoint(x: ((bounds.width - toolShelfSize.width) / 2).rounded(), y: accessoryBar.frame.maxY + 8)
+        if accessoryBar.moreButton.isHidden && !toolShelf.isHidden {
+            toolShelf.isHidden = true
+            accessoryBar.moreButton.state = .off
+        }
         positionReadout()
         canvas.frame = EditorLayout.canvasFrame(for: canvas.document.stageSize, in: bounds.size)
     }

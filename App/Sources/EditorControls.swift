@@ -95,6 +95,11 @@ class EditorButton: NSButton {
 
     @objc private func press() { onPress?() }
 
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
+        state = .off
+        return super.sendAction(action, to: target)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
@@ -213,7 +218,6 @@ final class EditorAccessoryBar: EditorSurface {
         backdropButton.imagePosition = .imageLeading
         backdropButton.segment = .leading
         presetsButton.segment = .trailing
-        moreButton.onPress = { [weak self] in self?.showMoreTools() }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -304,21 +308,51 @@ final class EditorAccessoryBar: EditorSurface {
             return true
         }
     }
+}
 
-    private func showMoreTools() {
-        let menu = NSMenu()
-        for (index, choice) in ToolChoice.all.enumerated() where !visibleTools.contains(choice.tool) {
-            let item = NSMenuItem(title: choice.label, action: #selector(selectOverflowTool(_:)), keyEquivalent: choice.key.lowercased())
-            item.keyEquivalentModifierMask = []
-            item.image = BundledIcon.image(choice.icon)
-            item.target = self
-            item.tag = index
-            menu.addItem(item)
+final class ToolOverflowShelf: EditorSurface {
+    let toolButtons: [EditorButton]
+    var onTool: ((Tool) -> Void)?
+    private var hiddenTools: [Tool] = []
+
+    override init(frame: NSRect) {
+        toolButtons = ToolChoice.all.map { choice in
+            EditorButton(icon: choice.icon, label: choice.label, shortcut: choice.key)
         }
-        menu.popUp(positioning: nil, at: CGPoint(x: 0, y: moreButton.bounds.maxY + 6), in: moreButton)
+        super.init(frame: frame)
+        cornerRadius = 16
+        setAccessibilityRole(.toolbar)
+        setAccessibilityLabel("More tools")
+        for (index, button) in toolButtons.enumerated() {
+            let tool = ToolChoice.all[index].tool
+            button.onPress = { [weak self] in self?.onTool?(tool) }
+            addSubview(button)
+        }
+        isHidden = true
     }
 
-    @objc private func selectOverflowTool(_ sender: NSMenuItem) {
-        onTool?(ToolChoice.all[sender.tag].tool)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func update(visibleTools: [Tool]) {
+        hiddenTools = ToolChoice.all.map(\.tool).filter { !visibleTools.contains($0) }
+        for (index, choice) in ToolChoice.all.enumerated() {
+            toolButtons[index].isHidden = !hiddenTools.contains(choice.tool)
+        }
+    }
+
+    @discardableResult
+    func arrange() -> CGSize {
+        var x = EditorStyle.controlPadding
+        for tool in hiddenTools {
+            guard let index = ToolChoice.all.firstIndex(where: { $0.tool == tool }) else { continue }
+            toolButtons[index].frame = CGRect(x: x, y: EditorStyle.controlPadding,
+                                              width: EditorStyle.controlSize.width,
+                                              height: EditorStyle.controlSize.height)
+            x += EditorStyle.controlSize.width + EditorStyle.controlGap
+        }
+        let width = hiddenTools.isEmpty ? 0 : x - EditorStyle.controlGap + EditorStyle.controlPadding
+        let size = CGSize(width: width, height: EditorStyle.barHeight)
+        setFrameSize(size)
+        return size
     }
 }

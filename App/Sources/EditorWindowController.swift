@@ -29,6 +29,7 @@ final class EditorWindowController: NSObject, EditorController {
     let accessoryBar = EditorAccessoryBar(frame: .zero)
     let readout = ColorReadoutView(frame: .zero)
     let styleShelf = AnnotationStyleShelf(frame: .zero)
+    let toolShelf = ToolOverflowShelf(frame: .zero)
     let backdropPicker = BackdropPickerView()
     let backdropPopover = NSPopover()
     private(set) var currentHex: String?
@@ -48,7 +49,8 @@ final class EditorWindowController: NSObject, EditorController {
         panel = EditorPanel(contentRect: CGRect(origin: .zero, size: layout.contentSize),
                             styleMask: EditorLayout.style, backing: .buffered, defer: false)
         canvas = CanvasView(document: document)
-        stage = EditorStageView(canvas: canvas, accessoryBar: accessoryBar, readout: readout, styleShelf: styleShelf)
+        stage = EditorStageView(canvas: canvas, accessoryBar: accessoryBar, readout: readout,
+                                styleShelf: styleShelf, toolShelf: toolShelf)
         super.init()
         panel.title = "Snimach"
         panel.toolbarStyle = .unified
@@ -89,6 +91,7 @@ final class EditorWindowController: NSObject, EditorController {
         backdropPicker.onToggle = { [weak self] in self?.toggleBackdrop() }
         backdropPicker.onSelect = { [weak self] id in self?.selectPreset(id) }
         accessoryBar.onTool = { [weak self] tool in
+            self?.dismissToolShelf()
             self?.dismissPresets()
             self?.canvas.apply(.toolSelected(tool))
             self?.focusCanvas()
@@ -101,8 +104,31 @@ final class EditorWindowController: NSObject, EditorController {
             self.accessoryBar.colorButton.state = .off
             self.panel.makeFirstResponder(self.canvas.textEditor ?? self.canvas)
         }
+        panel.moreToolsButton = accessoryBar.moreButton
+        panel.toolOverflowShelf = toolShelf
+        panel.onDismissToolShelf = { [weak self] in
+            guard let self else { return }
+            self.dismissToolShelf()
+            self.panel.makeFirstResponder(self.canvas.textEditor ?? self.canvas)
+        }
+        accessoryBar.moreButton.onPress = { [weak self] in
+            guard let self else { return }
+            self.dismissPresets()
+            self.styleShelf.isHidden = true
+            self.accessoryBar.colorButton.state = .off
+            self.toolShelf.isHidden.toggle()
+            self.accessoryBar.moreButton.state = self.toolShelf.isHidden ? .off : .on
+            self.stage.needsLayout = true
+        }
+        toolShelf.onTool = { [weak self] tool in
+            self?.dismissToolShelf()
+            self?.dismissPresets()
+            self?.canvas.apply(.toolSelected(tool))
+            self?.focusCanvas()
+        }
         accessoryBar.colorButton.onPress = { [weak self] in
             guard let self else { return }
+            self.dismissToolShelf()
             self.dismissPresets()
             self.styleShelf.isHidden.toggle()
             self.accessoryBar.colorButton.state = self.styleShelf.isHidden ? .off : .on
@@ -181,12 +207,14 @@ final class EditorWindowController: NSObject, EditorController {
     }
 
     private func toggleBackdrop() {
+        dismissToolShelf()
         dismissPresets()
         canvas.apply(.backdropSelected(document.backdrop.next))
         focusCanvas()
     }
 
     private func togglePicker() {
+        dismissToolShelf()
         dismissPresets()
         canvas.isPickingColor.toggle()
         if canvas.isPickingColor { sampleCenter() }
@@ -200,6 +228,7 @@ final class EditorWindowController: NSObject, EditorController {
             dismissPresets()
             return
         }
+        dismissToolShelf()
         styleShelf.isHidden = true
         accessoryBar.colorButton.state = .off
         canvas.isPickingColor = false
@@ -214,6 +243,11 @@ final class EditorWindowController: NSObject, EditorController {
         } else {
             backdropPicker.window?.makeFirstResponder(backdropPicker)
         }
+    }
+
+    private func dismissToolShelf() {
+        toolShelf.isHidden = true
+        accessoryBar.moreButton.state = .off
     }
 
     private func dismissPresets() {
@@ -234,7 +268,9 @@ final class EditorWindowController: NSObject, EditorController {
             guard let image = render() else { return }
             finish(.saveAndCopy(image))
         case .discard:
-            if !styleShelf.isHidden {
+            if !toolShelf.isHidden {
+                dismissToolShelf()
+            } else if !styleShelf.isHidden {
                 styleShelf.isHidden = true
                 accessoryBar.colorButton.state = .off
             } else if backdropPopover.isShown {
@@ -368,8 +404,20 @@ final class EditorPanel: NSPanel {
     weak var annotationStyleButton: NSView?
     weak var annotationStyleShelf: NSView?
     var onDismissStyleShelf: (() -> Void)?
+    weak var moreToolsButton: NSView?
+    weak var toolOverflowShelf: NSView?
+    var onDismissToolShelf: (() -> Void)?
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, toolOverflowShelf?.isHidden == false {
+            let inButton = moreToolsButton.map {
+                $0.bounds.contains($0.convert(event.locationInWindow, from: nil))
+            } ?? false
+            let inShelf = toolOverflowShelf.map {
+                $0.bounds.contains($0.convert(event.locationInWindow, from: nil))
+            } ?? false
+            if !inButton && !inShelf { onDismissToolShelf?() }
+        }
         if event.type == .leftMouseDown, let canvas, let textEditor = canvas.textEditor {
             let location = canvas.convert(event.locationInWindow, from: nil)
             let styling = annotationStyleButton.map { button in
@@ -380,10 +428,15 @@ final class EditorPanel: NSPanel {
             if !inTextEditor && !styling && !inShelf { onDismissStyleShelf?() }
             if !canvas.bounds.contains(location) && !styling && !inShelf { canvas.apply(.toolSelected(.select)) }
         }
-        if event.type == .keyDown, event.keyCode == 53, event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty,
-           annotationStyleShelf?.isHidden == false {
-            onDismissStyleShelf?()
-            return
+        if event.type == .keyDown, event.keyCode == 53, event.modifierFlags.intersection([.command, .shift, .control, .option]).isEmpty {
+            if toolOverflowShelf?.isHidden == false {
+                onDismissToolShelf?()
+                return
+            }
+            if annotationStyleShelf?.isHidden == false {
+                onDismissStyleShelf?()
+                return
+            }
         }
         if event.type == .keyDown, let canvas {
             if canvas.handle(event) { return }
