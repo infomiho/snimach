@@ -8,7 +8,7 @@ rust-version = "1.97"
 
 [dependencies]
 axum = "0.8"
-maud = "0.27"
+maud = "0.28"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 reqwest = { version = "0.13", default-features = false, features = [
   "rustls",
